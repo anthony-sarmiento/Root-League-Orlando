@@ -11,7 +11,8 @@ Next.js (App Router, TypeScript, Tailwind) · Supabase (Postgres + Auth) · host
 Rules live in [`src/lib/league.ts`](src/lib/league.ts) and the database `seasons` table:
 
 - A table seats 4 players (sometimes 3). LP by finish at a table of four: **1st = 5, 2nd = 3, 3rd = 2, 4th = 1**; at a table of three: **5 / 3 / 2**. Nights have rounds, each with several tables. The point values live in [`src/lib/league.ts`](src/lib/league.ts).
-- Seasons are explicit date ranges (Season 1: Jun 7 – Sep 7 2026, Season 2: Nov 1 – Dec 20 2026). Organizers add and edit them in `/admin`; they can't overlap. The player with the most LP at season end wins the prize pool.
+- Seasons are explicit date ranges (Season 1: Jun 7 – Sep 7 2026, Season 2: Nov 1 – Dec 20 2026). Organizers add and edit them in `/admin`; they can't overlap.
+- Prize pool: every player adds **$5 for each game night they play** (`ENTRY_FEE` in [`src/lib/league.ts`](src/lib/league.ts)), and the player with the most LP at season end takes it all. The amount shows on the leaderboard and the home page. If the count needs correcting, an organizer can type an amount for the season under *Seasons* in `/admin` (leave the box empty to go back to counting). That override is stored in `seasons.prize_override` (migration `0012`).
 - Season ties: most wins, then best average placement.
 - LP is never stored — it's computed from placements, so changing the rules updates history too.
 
@@ -20,7 +21,7 @@ Rules live in [`src/lib/league.ts`](src/lib/league.ts) and the database `seasons
 ```bash
 npm install
 npm run dev          # http://localhost:3000 (uses .env.local if present)
-npm test             # unit tests: stats, seasons, profiles, RSVPs, game validation
+npm test             # unit tests: stats, faction matchups, prize pool, seasons, profiles, RSVPs, game validation, organizer actions
 npm run test:db      # database migrations + row-level-security checks (in-memory Postgres)
 npm run build
 ```
@@ -49,6 +50,8 @@ Organizer rights are enforced by the database (row-level security), not just the
 - Signed-in players RSVP to upcoming game nights; the list is public.
 - Double accounts: a player who already has a profile can still claim an existing name (an organizer approves, and their profile is merged into it). Organizers can also connect any account to any name, or merge two names, from the organizer page. Connecting adds a second login to a name that already has one, so both keep working.
 - Players can report a table they played in at `/report`. It waits in the organizer queue and only counts once an organizer approves it (organizers can correct it first). Players can have 5 reports waiting at once, can only report games they sat at, and can withdraw a report until it is reviewed.
+- Organizers log, edit and approve games in `/admin` with a table builder (searchable player roster and faction icons, by drag and drop or tap), and manage seasons, name claims and the prize pool there.
+- Faction pages show each faction's win rate, its **rival** (the faction it loses to most often) and its **best matchup** (the one it beats most often), counted over tables where both sat.
 - Account links are private in the database. Public profiles only expose name, bio, favorite faction and avatar.
 
 ## Deploy (Vercel)
@@ -77,7 +80,7 @@ To measure: `bash scripts/rebuild-sample.sh` (production build with demo data on
 
 ## Layout
 
-- `src/lib/stats.ts`, `seasons.ts`, `rsvp.ts`, `profile.ts` — pure logic, all unit-tested
+- `src/lib/stats.ts`, `seasons.ts`, `season-input.ts`, `rsvp.ts`, `profile.ts` — pure logic, all unit-tested (stats covers LP, faction matchups and the prize pool)
 - `src/lib/data.ts` — the one place pages read league data from (Supabase, or sample data)
 - `src/lib/viewer.ts` — who is signed in, their profile and organizer status
 - `src/app/account`, `login`, `signup`, `admin`, `src/proxy.ts` — accounts and organizer tools
@@ -91,4 +94,5 @@ See [`SECURITY.md`](SECURITY.md) for how emails and accounts are protected, what
 
 - The site only talks to the database through bound parameters (Supabase's client and `rpc` calls), never by building SQL strings, so names can't inject SQL.
 - Player names go through one validator (`src/lib/player-name.ts`) everywhere: letters, numbers, spaces and `. ' _ -`, 40 characters at most, invisible characters removed. Migration `0006_name_safety.sql` repeats the rule inside the database (no markup, quotes, statement punctuation, control or invisible characters; one name per player ignoring capitals).
+- Every response carries a Content Security Policy with a per-request nonce (`src/proxy.ts`, `src/lib/csp.ts`) plus the usual hardening headers (`next.config.ts`). Sign-in, sign-up and Google sign-in are rate limited (`src/lib/rate-limit.ts`).
 - Sign-in and sign-up have a CAPTCHA (Cloudflare Turnstile) and "Continue with Google" built in. Both are off until configured: follow [`docs/CAPTCHA-AND-GOOGLE.md`](docs/CAPTCHA-AND-GOOGLE.md).
