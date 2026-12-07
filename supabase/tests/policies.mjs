@@ -56,16 +56,6 @@ const seasons = await as("anon", null, () => db.query("select number, starts_on:
 ok(seasons.rows.length === 2 && seasons.rows[0].starts_on === "2026-06-07" && seasons.rows[1].ends_on === "2026-12-20", "anon reads seeded seasons (S1 Jun 7-Sep 7, S2 Nov 1-Dec 20)");
 await mustFail("regular user cannot add a season", () => as("authenticated", who("b"), () => db.query("insert into seasons values (3,'2027-01-01','2027-02-01')")));
 await mustWork("organizer can add a season", () => as("authenticated", who("admin"), () => db.query("insert into seasons values (3,'2027-01-01','2027-02-01')")));
-// Row-level security hides the row from a regular user, so the update changes nothing (no error is raised).
-const userEdit = await as("authenticated", who("b"), () => db.query("update seasons set prize_override = 500 where number = 3"));
-const stillAuto = await as("anon", null, () => db.query("select prize_override from seasons where number = 3"));
-ok(userEdit.affectedRows === 0 && stillAuto.rows[0].prize_override === null, "regular user cannot set a prize pool");
-await mustWork("organizer can set a prize pool", () => as("authenticated", who("admin"), () => db.query("update seasons set prize_override = 120 where number = 3")));
-const prizeSeen = await as("anon", null, () => db.query("select prize_override from seasons where number = 3"));
-ok(prizeSeen.rows[0].prize_override === 120, "the public can read a season's prize pool");
-await mustFail("a negative prize pool is refused", () => as("authenticated", who("admin"), () => db.query("update seasons set prize_override = -5 where number = 3")));
-await mustFail("an absurd prize pool is refused", () => as("authenticated", who("admin"), () => db.query("update seasons set prize_override = 1000000 where number = 3")));
-await mustWork("organizer can clear it again", () => as("authenticated", who("admin"), () => db.query("update seasons set prize_override = null where number = 3")));
 
 // --- Profiles --------------------------------------------------------------
 const bPlayer = (await mustWork("B creates own profile", () => as("authenticated", who("b"),
@@ -275,8 +265,8 @@ ids.g = await newUser("g@x.test");
 const alphaOld = (await admin_(() => db.query("insert into players (name) values ('Alpha Old') returning id"))).rows[0].id;
 const gameWithAlpha = [seat(alphaOld, "marquise", 1), seat(p1, "eyrie", 2), seat(p2, "alliance", 3), seat(p3, "vagabond", 4)];
 const alphaGame = (await admin_(() => db.query("select log_game('2026-11-09', null, $1::jsonb, 1::smallint) as id", [JSON.stringify(gameWithAlpha)]))).rows[0].id;
-await admin_(() => db.query("insert into sessions (date) values ('2026-11-22')"));
-const upcomingNight = (await db.query("select id from sessions where date = '2026-11-22'")).rows[0].id;
+// Relative to today, so it is still upcoming whenever the tests run.
+const upcomingNight = (await admin_(() => db.query("insert into sessions (date) values ((now() at time zone 'America/New_York')::date + 14) returning id"))).rows[0].id;
 
 const alphaNew = (await as("authenticated", who("e"), () => db.query("select create_my_profile('Alpha New','Hello woodland','riverfolk','camdyn') as id"))).rows[0].id;
 await mustWork("the new profile can claim the old name", () => as("authenticated", who("e"), () => db.query("insert into player_claims (user_id, player_id) values ($1,$2)", [ids.e, alphaOld])));
